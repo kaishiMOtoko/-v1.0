@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>卡组查看器 · 全卡池版</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,'Segoe UI','Microsoft YaHei',sans-serif}
+body{margin:0;background:#0f172a;color:#e2e8f0;min-height:100vh}
+.app{max-width:1500px;margin:0 auto;padding:18px}
+h1{font-size:1.5rem;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.sub{color:#94a3b8;font-size:.85rem;margin-bottom:14px}
+.panel{background:#1e293b;padding:14px;border-radius:14px;margin-bottom:12px;border:1px solid #334155}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,textarea,button{font-family:inherit}
+input[type=text],textarea{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 12px;font-size:.9rem}
+button{background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 16px;font-size:.88rem;cursor:pointer}
+button:hover{background:#475569}
+button.primary{background:#3b82f6;border-color:#3b82f6}
+button.primary:hover{background:#2563eb}
+textarea{width:100%;min-height:110px;resize:vertical;margin-top:8px;font-family:monospace}
+.msg{font-size:.85rem;min-height:1.2rem;margin-top:6px}
+.msg.err{color:#f87171}.msg.ok{color:#4ade80}
+button.deck-tab{border-radius:20px}
+button.deck-tab.active{background:#3b82f6;border-color:#3b82f6}
+.deck-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.82rem}
+.filters select{background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:5px 8px;max-width:150px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.card{position:relative;background:#1e293b;border-radius:10px;overflow:hidden;cursor:pointer;border:2px solid transparent;transition:.12s}
+.card:hover{transform:translateY(-3px);border-color:#3b82f6;z-index:2}
+.card img{width:100%;display:block;aspect-ratio:211/308;object-fit:cover;background:#0b1220}
+.card .cnt{position:absolute;top:4px;right:4px;background:#ef4444;color:#fff;border-radius:50%;min-width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;padding:0 5px}
+.card .nm{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(transparent,#0b1220);color:#fff;font-size:.72rem;padding:10px 4px 3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nopic{display:flex;align-items:center;justify-content:center;height:100%;color:#64748b;font-size:.7rem;min-height:170px;text-align:center;padding:6px}
+.empty{color:#64748b;text-align:center;padding:50px;font-size:1rem;width:100%}
+.stats{color:#94a3b8;font-size:.8rem;margin-left:auto}
+.detail{position:fixed;right:0;top:0;bottom:0;width:400px;max-width:90vw;background:#1e293b;border-left:2px solid #3b82f6;box-shadow:-8px 0 30px rgba(0,0,0,.5);transform:translateX(105%);transition:.2s;z-index:50;overflow-y:auto;padding:16px}
+.detail.open{transform:translateX(0)}
+.detail .close{float:right}
+.detail img{width:100%;border-radius:12px;margin:10px 0}
+.detail h2{margin:6px 0;font-size:1.25rem}
+.detail .meta{color:#94a3b8;font-size:.82rem;margin-bottom:10px;line-height:1.7}
+.detail .desc{background:#0f172a;border-radius:10px;padding:12px;white-space:pre-wrap;line-height:1.75;font-size:.9rem}
+.tag{display:inline-block;background:#334155;border-radius:12px;padding:2px 8px;margin:2px;font-size:.75rem}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.2s;z-index:40}
+.overlay.open{opacity:1;pointer-events:auto}
+.hint{color:#64748b;font-size:.75rem}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🃏 卡组查看器 · 全卡池版</h1>
+  <div class="sub">内置全部卡图与中文卡效 · 输入代号或直接粘贴 YDK · 按需加载卡图</div>
+
+  <div class="panel">
+    <div class="row">
+      <input type="text" id="codeInput" placeholder="输入你的代号" autocomplete="off">
+      <button class="primary" id="loadCodeBtn">查看我的卡组</button>
+      <span class="msg" id="loadMsg"></span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button onclick="document.getElementById('ydkFile').click()">📂 导入 YDK 文件</button>
+      <input type="file" id="ydkFile" accept=".ydk,.txt">
+      <button onclick="parseInput()">✅ 解析下方 YDK</button>
+      <button id="saveMyBtn">💾 生成我的卡组数据(发给我)</button>
+      <span class="hint">保存后把下载的文件发给站长，由站长更新到网站</span>
+    </div>
+    <textarea id="ydkText" placeholder="或者把 YDK 内容粘贴到这里…"></textarea>
+    <div class="msg" id="parseMsg"></div>
+  </div>
+
+  <div class="panel filters">
+    <input type="text" id="search" placeholder="🔍 搜索卡名 / 卡号">
+    <label>卡种 <select id="fKind"><option value="">全部</option></select></label>
+    <label>属性 <select id="fAttr"><option value="">全部</option></select></label>
+    <label>种族 <select id="fRace"><option value="">全部</option></select></label>
+    <label>类型 <select id="fType"><option value="">全部</option></select></label>
+    <label>等级 <select id="fLevel"><option value="">全部</option></select></label>
+    <label>字段 <select id="fSet"><option value="">全部</option></select></label>
+    <button onclick="resetFilters()">重置</button>
+    <span class="stats" id="stats"></span>
+  </div>
+
+  <div class="deck-tabs" id="deckTabs"></div>
+  <div class="grid" id="grid"><div class="empty">👆 输入代号，或粘贴/导入 YDK 查看卡组</div></div>
+</div>
+
+<div class="overlay" id="overlay" onclick="closeDetail()"></div>
+<div class="detail" id="detail">
+  <button class="close" onclick="closeDetail()">✕ 关闭</button>
+  <div id="detailBody"></div>
+</div>
+
+<script>
+let CARDS = {};           // 全卡池：id -> {n,d,k,t,a,r,l,at,df,s,p}
+let cardsLoaded = false;
+let deck = null;          // {name, main:[id...], extra:[...], side:[...]}
+let curZone = 'main';
+const $ = id => document.getElementById(id);
+const ZONES = {main:'主卡组', extra:'额外卡组', side:'副卡组'};
+
+// 载入全卡池文本
+fetch('carddata.json?t=' + Date.now())
+  .then(r => r.json())
+  .then(d => { CARDS = d; cardsLoaded = true; $('stats').textContent = '卡池 '+Object.keys(d).length+' 张已就绪'; })
+  .catch(() => { $('stats').textContent = '卡池加载失败，请刷新'; });
+
+function parseYdk(text){
+  let sec=null; const r={main:[],extra:[],side:[]};
+  for(let line of text.split(/\r?\n/)){
+    const s=line.trim(); if(!s) continue;
+    const low=s.toLowerCase();
+    if(low==='#main'){sec='main';continue;}
+    if(low==='#extra'){sec='extra';continue;}
+    if(low==='!side'){sec='side';continue;}
+    if(s[0]==='#'||s[0]==='!') continue;
+    if(sec && /^\d+$/.test(s)) r[sec].push(s);
+  }
+  return r;
+}
+function normalizeDeck(obj,name){
+  // 兼容两种格式：{main:[id...]} 或 {main:[{id:..}...]}
+  const out={name:name||obj.name||'我的卡组',main:[],extra:[],side:[]};
+  for(const z of ['main','extra','side']){
+    (obj[z]||[]).forEach(c=>{
+      const id = (typeof c==='object') ? String(c.id) : String(c);
+      out[z].push(id);
+    });
+  }
+  return out;
+}
+function parseInput(){
+  const txt=$('ydkText').value;
+  if(!txt.trim()){ $('parseMsg').className='msg err';$('parseMsg').textContent='请先粘贴 YDK 或导入文件';return; }
+  deck=normalizeDeck(parseYdk(txt),'我的卡组');
+  $('parseMsg').className='msg ok'; $('parseMsg').textContent='解析成功：主'+deck.main.length+' 额外'+deck.extra.length+' 副'+deck.side.length;
+  curZone='main'; renderAll();
+}
+$('ydkFile').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=ev=>{ $('ydkText').value=ev.target.result; parseInput(); };
+  r.readAsText(f); e.target.value='';
+});
+function loadByCode(){
+  const code=$('codeInput').value.trim(); const msg=$('loadMsg');
+  if(!/^[A-Za-z0-9_-]+$/.test(code)){ msg.className='msg err';msg.textContent='代号只能含字母数字_-';return; }
+  msg.className='msg'; msg.textContent='加载中…';
+  fetch('data/'+encodeURIComponent(code)+'.json?t='+Date.now()).then(r=>{
+    if(!r.ok) throw 0; return r.text();
+  }).then(txt=>{
+    // data 文件可能是 ydk 文本（有 #main）或 json
+    let obj;
+    if(txt.trim()[0]==='['||txt.trim()[0]==='{') { obj=JSON.parse(txt); }
+    else obj=parseYdk(txt);
+    deck=normalizeDeck(obj,code);
+    msg.className='msg ok'; msg.textContent='已载入：'+code;
+    curZone='main'; renderAll();
+  }).catch(()=>{ msg.className='msg err'; msg.textContent='未找到该代号的数据'; });
+}
+$('loadCodeBtn').addEventListener('click',loadByCode);
+$('codeInput').addEventListener('keydown',e=>{if(e.key==='Enter')loadByCode();});
+
+$('saveMyBtn').addEventListener('click',()=>{
+  if(!deck){alert('请先解析 YDK 或载入代号');return;}
+  // 生成精简 ydk 文本发给站长
+  const lines=['#created by viewer','#main',...deck.main,'#extra',...deck.extra,'!side',...deck.side];
+  const blob=new Blob([lines.join('\n')],{type:'text/plain'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  const code=$('codeInput').value.trim();
+  a.download=(code||'我的卡组')+'.ydk';a.click();URL.revokeObjectURL(a.href);
+  alert('已生成 YDK 文件，请发给站长更新到网站。');
+});
+
+function cardsOfZone(){ return (deck?.[curZone]||[]).map(id=>{const c=CARDS[id];return c?{...c,_id:id}:null;}).filter(Boolean); }
+function uniqueVals(field){
+  const s=new Set(); if(!deck)return [];
+  ['main','extra','side'].forEach(z=>(deck[z]||[]).forEach(id=>{
+    const c=CARDS[id]; if(!c)return;
+    const v=c[field]; if(v) s.add(v);
+  }));
+  return [...s].sort((a,b)=>String(a).localeCompare(String(b),'zh'));
+}
+function fillFilters(){
+  const map=[['fKind','k'],['fAttr','a'],['fRace','r'],['fType','t'],['fLevel','l'],['fSet','s']];
+  map.forEach(([id,field])=>{
+    const sel=$(id),cur=sel.value;
+    sel.innerHTML='<option value="">全部</option>';
+    uniqueVals(field).forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);});
+    sel.value=cur;
+  });
+}
+function filtered(){
+  let arr=cardsOfZone();
+  const q=$('search').value.trim().toLowerCase();
+  const fk=$('fKind').value,fa=$('fAttr').value,fr=$('fRace').value,ft=$('fType').value,fl=$('fLevel').value,fs=$('fSet').value;
+  return arr.filter(c=>{
+    if(q && !(c.n||'').toLowerCase().includes(q) && !String(c._id).includes(q)) return false;
+    if(fk&&c.k!==fk)return false; if(fa&&c.a!==fa)return false;
+    if(fr&&c.r!==fr)return false; if(ft&&c.t!==ft)return false;
+    if(fl&&String(c.l)!==fl)return false; if(fs&&c.s!==fs)return false;
+    return true;
+  });
+}
+function renderGrid(){
+  const g=$('grid'); g.innerHTML='';
+  if(!deck){g.innerHTML='<div class="empty">👆 输入代号，或粘贴/导入 YDK 查看卡组</div>';return;}
+  if(!cardsLoaded){g.innerHTML='<div class="empty">卡池加载中…</div>';return;}
+  const ids=deck[curZone]||[];
+  const arr=filtered();
+  $('filterInfo')&&($('filterInfo').textContent='');
+  const counts={}; ids.forEach(id=>counts[id]=(counts[id]||0)+1);
+  const seen={};
+  const list=arr.length?arr:[];
+  if(!list.length){g.innerHTML='<div class="empty">没有符合条件的卡片</div>';return;}
+  list.forEach(c=>{
+    const id=c._id; if(seen[id])return;seen[id]=true;
+    const el=document.createElement('div');el.className='card';
+    const img=c.p?`<img loading="lazy" src="pics/${id}.jpg" alt="${c.n}">`:`<div class="nopic">${c.n}<br>暂无卡图</div>`;
+    el.innerHTML=img+(counts[id]>1?`<div class="cnt">×${counts[id]}</div>`:'')+`<div class="nm">${c.n}</div>`;
+    el.onclick=()=>showDetail(c,counts[id],id);
+    g.appendChild(el);
+  });
+}
+function renderTabs(){
+  const t=$('deckTabs');t.innerHTML='';
+  if(!deck)return;
+  ['main','extra','side'].forEach(z=>{
+    const b=document.createElement('button');b.className='deck-tab'+(curZone===z?' active':'');
+    b.textContent=ZONES[z]+' ('+(deck[z]||[]).length+')';
+    b.onclick=()=>{curZone=z;renderTabs();renderGrid();};
+    t.appendChild(b);
+  });
+}
+function renderAll(){ renderTabs(); fillFilters(); renderGrid(); }
+function showDetail(c,cnt,id){
+  const tags=[c.k,c.t,c.a,c.r,c.l?('LV'+c.l):'',(c.at!=='?'?('ATK '+c.at):''),(c.df!=='?'?('DEF '+c.df):''),c.s].filter(Boolean).map(x=>`<span class="tag">${x}</span>`).join('');
+  $('detailBody').innerHTML=`<h2>${c.n}</h2><div class="meta">卡号 ${id}${cnt>1?' · '+cnt+' 张':''}<br>${tags}</div>${c.p?`<img src="pics/${id}.jpg">`:''}<div class="desc">${(c.d||'').replace(/</g,'&lt;')}</div>`;
+  $('detail').classList.add('open');$('overlay').classList.add('open');
+}
+function closeDetail(){$('detail').classList.remove('open');$('overlay').classList.remove('open');}
+function resetFilters(){['fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).value='');$('search').value='';renderGrid();}
+['search','fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).addEventListener('input',renderGrid));
+</script>
+</body>
+</html>

@@ -135,6 +135,17 @@ input[type=file]{display:none}
     <textarea id="ydkText" placeholder="或者把 YDK 内容粘贴到这里…"></textarea>
     <div class="msg" id="parseMsg"></div>
     <div class="hint">导入/解析后点「存档本次」→ 下载该代号数据文件 → 手动上传到网站 data/ 目录覆盖。</div>
+
+    <div class="section-sep"></div>
+    <h3 class="panel-title" style="font-size:.95rem">📦 批量加卡组码（只更新总库，不生成小库）</h3>
+    <div class="row">
+      <input type="text" id="batchCodeInput" placeholder="粘贴一个卡组码或 ourygo 链接" style="flex:1;min-width:240px" onkeydown="if(event.key==='Enter')batchAdd()">
+      <button onclick="batchAdd()">＋ 添加</button>
+      <button onclick="batchClear()">🧹 清空缓存</button>
+      <button class="primary" onclick="batchGenerate()">📦 生成 json</button>
+    </div>
+    <div class="msg" id="batchMsg"></div>
+    <div id="batchList" class="hint" style="max-height:160px;overflow:auto;margin-top:4px"></div>
   </div>
 
   <!-- 筛选 -->
@@ -170,6 +181,7 @@ let curView='master', curRecord=-1, codeName='';
 let mode='view';
 let buildDeck={main:[],extra:[],side:[]};
 let buildPage=0;
+let batchCache=[];   // 批量加卡缓存：[{main:[],extra:[],side:[]}, ...]
 const BUILD_PAGE_SIZE=60;
 const LIMITS={main:40,extra:15,side:15};
 const ZONES={main:'主卡组',extra:'额外卡组',side:'副卡组'};
@@ -313,6 +325,63 @@ async function archive(){
   renderAll();
 }
 $('archiveBtn').addEventListener('click',archive);
+
+// ===== 批量加卡组码（只更新总库，不生成小库） =====
+function batchRenderList(){
+  const box=$('batchList'); box.innerHTML='';
+  if(!batchCache.length){ box.textContent='缓存为空 — 逐个粘贴卡组码，点「＋ 添加」暂存'; return; }
+  const total=batchCache.reduce((s,d)=>s+allIds(d).length,0);
+  let html='<div style="color:#93c5fd;margin-bottom:4px">已缓存 '+batchCache.length+' 条 · 共 '+total+' 张卡</div>';
+  batchCache.forEach((d,i)=>{
+    html+='<div style="padding:2px 0;border-bottom:1px solid #1e293b">第'+(i+1)+'条 · 主'+d.main.length+'张 · 额外'+d.extra.length+'张 · 副'+d.side.length+'张 · 共'+allIds(d).length+'张 <button class="mini minus" style="padding:0 6px;margin-left:6px" onclick="batchRemove('+i+')">移除</button></div>';
+  });
+  box.innerHTML=html;
+}
+function batchAdd(){
+  const val=$('batchCodeInput').value.trim();
+  const msg=$('batchMsg');
+  if(!val){ msg.className='msg err'; msg.textContent='请先粘贴卡组码'; return; }
+  try{
+    const d=decodeOurYgoCode(val);
+    if(!allIds(d).length) throw new Error('卡组码里没有卡片');
+    batchCache.push(d);
+    $('batchCodeInput').value='';   // 添加成功后清空，方便下一个
+    msg.className='msg ok';
+    msg.textContent='已添加第'+batchCache.length+'条（主'+d.main.length+' 额外'+d.extra.length+' 副'+d.side.length+'），可继续粘贴下一个';
+    batchRenderList();
+  }catch(e){
+    msg.className='msg err';
+    msg.textContent='解析失败：'+e.message+'（输入框已保留，可修改后重试）';
+  }
+}
+function batchRemove(i){ batchCache.splice(i,1); batchRenderList(); $('batchMsg').textContent=''; }
+function batchClear(){ batchCache=[]; batchRenderList(); $('batchMsg').textContent=''; $('batchCodeInput').value=''; }
+async function batchGenerate(){
+  const msg=$('batchMsg');
+  const c=$('codeInput').value.trim();
+  if(!batchCache.length){ msg.className='msg err'; msg.textContent='缓存为空，请先添加卡组码'; return; }
+  if(!validCode(c)){ msg.className='msg err'; msg.textContent='请先在上方代号框输入代号'; return; }
+  msg.className='msg'; msg.textContent='生成中…';
+  let existing={master:[],records:[]};
+  try{
+    const r=await fetch('data/'+encodeURIComponent(c)+'.json?t='+Date.now());
+    if(r.ok){
+      const old=await r.json();
+      if(Array.isArray(old)){ existing={master:[...new Set(allIds(old[0]||{}))],records:[]}; }
+      else if(old&&old.records){ existing=old; existing.master=existing.master||[]; existing.records=existing.records||[]; }
+    }
+  }catch(e){}
+  const set=new Set(existing.master);
+  batchCache.forEach(d=>allIds(d).forEach(id=>set.add(id)));
+  existing.master=[...set];
+  const blob=new Blob([JSON.stringify(existing)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=c+'.json'; a.click(); URL.revokeObjectURL(a.href);
+  const addedCount=batchCache.length;
+  batchCache=[]; batchRenderList();
+  msg.className='msg ok';
+  msg.textContent='已生成 '+c+'.json：合并 '+addedCount+' 条卡组码到总库（共 '+existing.master.length+' 种卡），原有 '+existing.records.length+' 条历史记录已保留。请上传到 data/ 覆盖。';
+}
 
 // ===== 模式 & 组卡 =====
 function setMode(m){
@@ -511,6 +580,7 @@ function closeDetail(){$('detail').classList.remove('open');$('overlay').classLi
 function resetFilters(){['fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).value='');$('search').value='';renderGrid();}
 ['search','fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).addEventListener('input',renderGrid));
 renderAll();
+batchRenderList();
 </script>
 </body>
 </html>

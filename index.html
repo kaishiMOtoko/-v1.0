@@ -257,11 +257,12 @@ function formatNow(){
 // ===== 门页 =====
 function enterGate(){
   const v=$('gateInput').value.trim();
-  if(!validCode(v)){ $('gateInput').style.borderColor='#ef4444'; return; }
+  if(!v){ $('gateInput').placeholder='请先输入名称'; $('gateInput').style.borderColor='#ef4444'; return; }
+  if(!validCode(v)){ $('gateInput').value=''; $('gateInput').placeholder='名称只能含中文、字母、数字、_、-'; $('gateInput').style.borderColor='#ef4444'; return; }
   codeName=v;
   $('codeInput').value=v;
   $('gate').style.display='none';
-  $('main').style.display='';
+  $('main').style.display='block';
   loadData(v);
 }
 $('gateInput').addEventListener('keydown',e=>{if(e.key==='Enter')enterGate();});

@@ -68,8 +68,12 @@ input[type=file]{display:none}
       <button onclick="document.getElementById('ydkFile').click()">📂 导入 YDK 文件</button>
       <input type="file" id="ydkFile" accept=".ydk,.txt">
       <button onclick="parseInput()">✅ 解析下方 YDK</button>
-      <button id="archiveBtn" style="background:#8b5cf6;border-color:#8b5cf6">💾 存档本次 YDK</button>
+      <button id="archiveBtn" style="background:#8b5cf6;border-color:#8b5cf6">💾 存档本次</button>
       <span class="hint">导入/解析后点存档 → 生成该代号的数据文件 → 手动上传到网站 data/ 目录</span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="deckCodeInput" placeholder="粘贴 ourygo 卡组链接或 d= 后面的卡组码" style="flex:1;min-width:260px">
+      <button onclick="parseDeckCode()">🔗 解析卡组码</button>
     </div>
     <textarea id="ydkText" placeholder="或者把 YDK 内容粘贴到这里…"></textarea>
     <div class="msg" id="parseMsg"></div>
@@ -133,6 +137,48 @@ function parseYdk(text){
   return r;
 }
 function allIds(d){ return [...(d.main||[]),...(d.extra||[]),...(d.side||[])]; }
+
+// ourygo 卡组码解码：8位主卡数+4位额外+4位副卡，每卡 2位张数+27位卡号，Base64(+/ → -_)
+function decodeOurYgoCode(input){
+  let s=String(input).trim();
+  const m=s.match(/[?&]d=([^&]+)/);
+  if(m) s=m[1];
+  s=s.replace(/-/g,'+').replace(/_/g,'/');
+  const bin=atob(s);
+  let bits='';
+  for(let i=0;i<bin.length;i++) bits+=bin.charCodeAt(i).toString(2).padStart(8,'0');
+  if(bits.length<16) throw new Error('卡组码太短');
+  const nMain=parseInt(bits.slice(0,8),2), nExtra=parseInt(bits.slice(8,12),2), nSide=parseInt(bits.slice(12,16),2);
+  let pos=16;
+  function read(n){
+    const a=[];
+    for(let i=0;i<n;i++){
+      const count=parseInt(bits.slice(pos,pos+2),2);
+      const id=parseInt(bits.slice(pos+2,pos+29),2);
+      pos+=29;
+      if(!id) continue;
+      for(let k=0;k<count;k++) a.push(String(id));
+    }
+    return a;
+  }
+  const result={main:read(nMain),extra:read(nExtra),side:read(nSide)};
+  if(!result.main.length&&!result.extra.length&&!result.side.length) throw new Error('未解析出卡片');
+  return result;
+}
+function parseDeckCode(){
+  const val=$('deckCodeInput').value.trim();
+  if(!val){$('parseMsg').className='msg err';$('parseMsg').textContent='请先粘贴卡组链接或卡组码';return;}
+  try{
+    deck=decodeOurYgoCode(val);
+    $('parseMsg').className='msg ok';
+    $('parseMsg').textContent='卡组码解析成功：主'+deck.main.length+' 额外'+deck.extra.length+' 副'+deck.side.length+'，可点「存档本次」';
+    $('ydkText').value='';
+    curView='temp';renderAll();
+  }catch(e){
+    $('parseMsg').className='msg err';
+    $('parseMsg').textContent='卡组码解析失败：'+e.message;
+  }
+}
 
 function parseInput(){
   const txt=$('ydkText').value;

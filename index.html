@@ -51,14 +51,44 @@ button.tab.active{background:#3b82f6;border-color:#3b82f6}
 .hint{color:#64748b;font-size:.75rem}
 input[type=file]{display:none}
 .view-label{color:#94a3b8;font-size:.85rem;margin-bottom:8px}
+.build-btns{position:absolute;bottom:28px;left:0;right:0;display:flex;gap:4px;justify-content:center;z-index:3}
+.mini{padding:2px 8px;font-size:.75rem;border-radius:6px}
+.mini.plus{background:#22c55e;border-color:#22c55e;color:#fff}
+.mini.minus{background:#ef4444;border-color:#ef4444;color:#fff}
+.zone-block{background:#0f172a;border-radius:10px;padding:10px;margin-bottom:10px}
+.zone-block h3{margin:0 0 8px;font-size:.9rem;color:#93c5fd}
+.zone-row{display:flex;align-items:center;gap:6px;font-size:.82rem;padding:3px 0;border-bottom:1px solid #1e293b}
+.zone-row .zn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zone-row .zc{color:#facc15;font-weight:600}
 </style>
 </head>
 <body>
 <div class="app">
   <h1>🃏 卡组查看器 · 全卡池版</h1>
-  <div class="sub">内置全部卡图与中文卡效 · 输入代号查看总库 · YDK 导入自动存档 · 历史记录可回看</div>
+  <div class="sub">内置全部卡图与中文卡效 · 输入代号查看总库 · YDK 导入自动存档 · 历史记录可回看 · 全卡池组卡</div>
 
-  <div class="panel">
+  <div class="row" style="margin-bottom:12px">
+    <button id="modeViewBtn" class="primary" onclick="setMode('view')">📖 查看模式</button>
+    <button id="modeBuildBtn" onclick="setMode('build')">🛠️ 组卡模式</button>
+  </div>
+
+  <div class="panel" id="builderPanel" style="display:none">
+    <div class="row">
+      <h3 style="margin:0">🛠️ 组卡工作区</h3>
+      <button onclick="clearBuild()" style="margin-left:auto">🧹 清空</button>
+    </div>
+    <div class="row" id="buildStats" style="margin:8px 0;font-size:.85rem"></div>
+    <div class="row" id="buildZones" style="align-items:flex-start;flex-wrap:wrap"></div>
+    <div style="margin-top:12px">
+      <div class="row"><b>导出 YDK</b><button class="mini" onclick="copyOut('ydkOut')">📋 复制</button></div>
+      <textarea id="ydkOut" readonly style="min-height:90px"></textarea>
+      <div class="row"><b>导出 ourygo 卡组码</b><button class="mini" onclick="copyOut('codeOut')">📋 复制</button></div>
+      <textarea id="codeOut" readonly style="min-height:70px"></textarea>
+    </div>
+    <div class="hint" style="margin-top:6px">下方大库每张卡有 +1 / -1 按钮；主卡组≤40、额外≤15、副卡组≤15，单卡≤3。自动按卡种分区。</div>
+  </div>
+
+  <div class="panel" id="importPanel">
     <div class="row">
       <input type="text" id="codeInput" placeholder="输入代号（如 测试）" autocomplete="off">
       <button class="primary" id="loadCodeBtn">查看卡组</button>
@@ -111,6 +141,11 @@ let deck = null;           // 临时导入的 ydk {main,extra,side}
 let curView = 'master';    // 'master' | 'record'
 let curRecord = -1;
 let codeName = '';
+let mode = 'view';           // 'view' | 'build'
+let buildDeck = {main:[],extra:[],side:[]};   // 组卡模式当前卡组（卡号数组，可重复）
+let buildPage = 0;
+const BUILD_PAGE_SIZE = 60;
+const LIMITS = {main:40,extra:15,side:15};
 const $ = id => document.getElementById(id);
 
 fetch('carddata.json?t=' + Date.now()).then(r=>r.json()).then(d=>{
@@ -141,7 +176,7 @@ function allIds(d){ return [...(d.main||[]),...(d.extra||[]),...(d.side||[])]; }
 // ourygo 卡组码解码：8位主卡数+4位额外+4位副卡，每卡 2位张数+27位卡号，Base64(+/ → -_)
 function decodeOurYgoCode(input){
   let s=String(input).trim();
-  const m=s.match(/[?&]d=([^&]+)/);
+  const m=s.match(/(?:^|[?&])d=([^&]+)/);
   if(m) s=m[1];
   s=s.replace(/-/g,'+').replace(/_/g,'/');
   const bin=atob(s);
@@ -179,6 +214,91 @@ function parseDeckCode(){
     $('parseMsg').textContent='卡组码解析失败：'+e.message;
   }
 }
+
+// ===== 模式切换 & 组卡 =====
+function setMode(m){
+  mode=m;
+  $('modeViewBtn').className=m==='view'?'primary':'';
+  $('modeBuildBtn').className=m==='build'?'primary':'';
+  $('builderPanel').style.display=m==='build'?'':'none';
+  $('importPanel').style.display=m==='view'?'':'none';
+  document.querySelector('.filters').style.display=m==='view'?'':'none';
+  if(m==='build' && (!data || !data.master.length)){
+    $('buildStats').innerHTML='<span style="color:#f87171">请先输入代号查看卡组，该代号总库需有卡才能组卡</span>';
+    $('buildZones').innerHTML='';
+    $('ydkOut').value='';$('codeOut').value='';
+    $('grid').innerHTML='<div class="empty">该代号总库为空，无法组卡</div>';
+    return;
+  }
+  buildPage=0; renderAll();
+}
+function zoneOfCard(c){
+  // 额外卡组：融合/同调/超量/连接
+  if(c.t && /(融合|同调|超量|连接)/.test(c.t)) return 'extra';
+  return 'main';
+}
+function zoneCounts(){return {main:buildDeck.main.length,extra:buildDeck.extra.length,side:buildDeck.side.length};}
+function cardCountInBuild(id){return buildDeck.main.filter(x=>x===id).length+buildDeck.extra.filter(x=>x===id).length+buildDeck.side.filter(x=>x===id).length;}
+function changeCard(id,delta){
+  const c=CARDS[id]; if(!c)return;
+  const zone=zoneOfCard(c);
+  if(delta>0){
+    if(cardCountInBuild(id)>=3){flash('单卡最多 3 张');return;}
+    if(buildDeck[zone].length>=LIMITS[zone]){flash(ZONES[zone]+'已满 '+LIMITS[zone]+' 张');return;}
+    buildDeck[zone].push(id);
+  } else {
+    const i=buildDeck[zone].lastIndexOf(id);
+    if(i>=0) buildDeck[zone].splice(i,1);
+    else {
+      // 找其他区
+      for(const z of ['main','extra','side']){const j=buildDeck[z].lastIndexOf(id);if(j>=0){buildDeck[z].splice(j,1);break;}}
+    }
+  }
+  renderBuild(); renderGrid();
+}
+function clearBuild(){buildDeck={main:[],extra:[],side:[]};renderBuild();renderGrid();}
+function flash(msg){$('buildStats').innerHTML='<span style="color:#f87171">'+msg+'</span>';setTimeout(renderBuild,1500);}
+function renderBuild(){
+  const zc=zoneCounts();
+  $('buildStats').innerHTML='<span>主 <b style="color:#4ade80">'+zc.main+'/40</b></span><span>额外 <b style="color:#4ade80">'+zc.extra+'/15</b></span><span>副 <b style="color:#4ade80">'+zc.side+'/15</b></span>';
+  const zw=$('buildZones'); zw.innerHTML='';
+  ['main','extra','side'].forEach(z=>{
+    const b=document.createElement('div'); b.className='zone-block'; b.style.flex='1;min-width:220px';
+    const cnt={}; buildDeck[z].forEach(id=>cnt[id]=(cnt[id]||0)+1);
+    let rows='';
+    Object.keys(cnt).forEach(id=>{
+      const c=CARDS[id];
+      rows+='<div class="zone-row"><span class="zn">'+(c?c.n:id)+'</span><span class="zc">×'+cnt[id]+'</span><button class="mini minus" onclick="changeCard(\''+id+'\',-1)">-</button></div>';
+    });
+    b.innerHTML='<h3>'+ZONES[z]+' ('+zc[z]+'/'+LIMITS[z]+')</h3>'+(rows||'<div class="hint">空</div>');
+    zw.appendChild(b);
+  });
+  const ydk=['#created by viewer','#main',...buildDeck.main,'#extra',...buildDeck.extra,'!side',...buildDeck.side].join('\n');
+  $('ydkOut').value=ydk;
+  $('codeOut').value=encodeOurYgo(buildDeck);
+}
+function encodeOurYgo(deckObj){
+  const fill=(s,n)=>s.padStart(n,'0');
+  const pack=arr=>{
+    // 去重保序，统计张数(≤3)
+    const seen=[],cnt={}; arr.forEach(id=>{if(!(id in cnt)){cnt[id]=0;seen.push(id);}cnt[id]++;});
+    let s='';
+    seen.forEach(id=>{ s+=fill(cnt[id].toString(2),2)+fill(parseInt(id).toString(2),27); });
+    return {seen,s};
+  };
+  const m=pack(deckObj.main),e=pack(deckObj.extra),sd=pack(deckObj.side);
+  let bits=fill(m.seen.length.toString(2),8)+fill(e.seen.length.toString(2),4)+fill(sd.seen.length.toString(2),4)+m.s+e.s+sd.s;
+  while(bits.length%8) bits+='0';
+  let bin=''; for(let i=0;i<bits.length;i+=8) bin+=String.fromCharCode(parseInt(bits.slice(i,i+8),2));
+  return 'd='+btoa(bin).replace(/\+/g,'-').replace(/\//g,'_');
+}
+function copyOut(id){
+  const el=$(id);
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(el.value).then(()=>{});
+  } else { el.select(); document.execCommand('copy'); }
+}
+const ZONES={main:'主卡组',extra:'额外卡组',side:'副卡组'};
 
 function parseInput(){
   const txt=$('ydkText').value;
@@ -262,6 +382,7 @@ function countsFor(ids){
   const m={}; ids.forEach(id=>m[id]=(m[id]||0)+1); return m;
 }
 function currentCards(){
+  if(mode==='build') return {ids:(data&&data.master)||[], counts:countsFor((data&&data.master)||[])};
   if(curView==='master' && data) return {ids:data.master, counts:countsFor(data.records.flatMap(r=>r.cards))};
   if(curView==='record' && data && data.records[curRecord]) return {ids:data.records[curRecord].cards, counts:countsFor(data.records[curRecord].cards)};
   if(curView==='temp' && deck) return {ids:allIds(deck), counts:countsFor(allIds(deck))};
@@ -285,7 +406,7 @@ function filtered(){
   const {ids}=currentCards();
   const q=$('search').value.trim().toLowerCase();
   const fk=$('fKind').value,fa=$('fAttr').value,fr=$('fRace').value,ft=$('fType').value,fl=$('fLevel').value,fs=$('fSet').value;
-  return ids.map(id=>({id,c:CARDS[id]})).filter(x=>{
+  let arr=ids.map(id=>({id,c:CARDS[id]})).filter(x=>{
     const c=x.c; if(!c)return false;
     if(q && !(c.n||'').toLowerCase().includes(q) && !x.id.includes(q))return false;
     if(fk&&c.k!==fk)return false; if(fa&&c.a!==fa)return false;
@@ -293,6 +414,10 @@ function filtered(){
     if(fl&&String(c.l)!==fl)return false; if(fs&&c.s!==fs)return false;
     return true;
   });
+  if(mode==='build' && !q && !fk && !fa && !fr && !ft && !fl && !fs){
+    arr=arr.slice(buildPage*BUILD_PAGE_SIZE,(buildPage+1)*BUILD_PAGE_SIZE);
+  }
+  return arr;
 }
 function renderGrid(){
   const g=$('grid');g.innerHTML='';
@@ -301,14 +426,29 @@ function renderGrid(){
   if(!arr.length){g.innerHTML='<div class="empty">'+(cardsLoaded?'没有符合条件的卡片':'卡池加载中…')+'</div>';return;}
   const seen=new Set();
   arr.forEach(({id,c})=>{
-    if(seen.has(id))return; seen.add(id); // 总库已去重；小库/temp 同名只显示一张并标 ×N
+    if(seen.has(id))return; seen.add(id);
     const n=counts[id]||1;
     const el=document.createElement('div');el.className='card';
     const img=c.p?`<img loading="lazy" src="pics/${id}.jpg" alt="${c.n}">`:`<div class="nopic">${c.n}<br>暂无卡图</div>`;
-    el.innerHTML=img+(n>1?`<div class="cnt">×${n}</div>`:'')+`<div class="nm">${c.n}</div>`;
-    el.onclick=()=>showDetail(c,n,id);
+    let btns='';
+    if(mode==='build'){
+      const inBuild=cardCountInBuild(id);
+      btns='<div class="build-btns"><button class="mini minus" onclick="event.stopPropagation();changeCard(\''+id+'\',-1)">−1</button><span style="color:#facc15;font-size:.8rem;align-self:center">'+inBuild+'</span><button class="mini plus" onclick="event.stopPropagation();changeCard(\''+id+'\',1)">+1</button></div>';
+    }
+    el.innerHTML=img+(n>1&&mode!=='build'?`<div class="cnt">×${n}</div>`:'')+`<div class="nm">${c.n}</div>`+btns;
+    el.onclick=()=>{if(mode!=='build')showDetail(c,n,id);};
     g.appendChild(el);
   });
+  // 组卡模式无筛选时加分页
+  if(mode==='build'){
+    const noFilter=!$('search').value&&['fKind','fAttr','fRace','fType','fLevel','fSet'].every(id=>!$(id).value);
+    const total=(data&&data.master.length)||0;
+    if(noFilter&&total>BUILD_PAGE_SIZE){
+      const bar=document.createElement('div');bar.className='row';bar.style.cssText='grid-column:1/-1;justify-content:center;margin-top:10px';
+      bar.innerHTML='<button class="mini" onclick="buildPage=Math.max(0,buildPage-1);renderGrid()">◀ 上一页</button><span class="hint">第 '+(buildPage+1)+' / '+Math.ceil(total/BUILD_PAGE_SIZE)+' 页</span><button class="mini" onclick="buildPage++;renderGrid()">下一页 ▶</button>';
+      g.appendChild(bar);
+    }
+  }
 }
 function renderTabs(){
   const t=$('tabs');t.innerHTML='';
@@ -340,7 +480,13 @@ function renderLabel(){
   else if(curView==='temp')s='临时导入（未存档）';
   $('viewLabel').textContent=(codeName?('['+codeName+'] '):'')+s;
 }
-function renderAll(){renderTabs();renderHistory();renderLabel();fillFilters();renderGrid();}
+function renderAll(){
+  document.getElementById('tabs').style.display=mode==='build'?'none':'';
+  document.getElementById('history').style.display=mode==='build'?'none':'';
+  document.getElementById('viewLabel').style.display=mode==='build'?'none':'';
+  if(mode==='build'){ renderBuild(); fillFilters(); renderGrid(); return; }
+  renderTabs();renderHistory();renderLabel();fillFilters();renderGrid();
+}
 function showDetail(c,n,id){
   const tags=[c.k,c.t,c.a,c.r,c.l?('LV'+c.l):'',(c.at!=='?'?('ATK '+c.at):''),(c.df!=='?'?('DEF '+c.df):''),c.s].filter(Boolean).map(x=>`<span class="tag">${x}</span>`).join('');
   $('detailBody').innerHTML=`<h2>${c.n}</h2><div class="meta">卡号 ${id}${n>1?' · '+n+' 张':''}<br>${tags}</div>${c.p?`<img src="pics/${id}.jpg">`:''}<div class="desc">${(c.d||'').replace(/</g,'&lt;')}</div>`;

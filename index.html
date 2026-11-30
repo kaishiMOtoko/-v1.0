@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>卡组查看器</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,'Segoe UI','Microsoft YaHei',sans-serif}
+body{margin:0;background:#0f172a;color:#e2e8f0;min-height:100vh}
+.app{max-width:1500px;margin:0 auto;padding:18px}
+h1{font-size:1.5rem;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.sub{color:#94a3b8;font-size:.85rem;margin-bottom:14px}
+.loginbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#1e293b;padding:14px;border-radius:14px;margin-bottom:12px;border:1px solid #334155}
+.loginbar input{background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 12px;font-size:.95rem;min-width:180px}
+button{background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:8px;padding:8px 16px;font-size:.88rem;cursor:pointer}
+button:hover{background:#475569}
+button.primary{background:#3b82f6;border-color:#3b82f6}
+button.primary:hover{background:#2563eb}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#1e293b;padding:12px;border-radius:14px;margin-bottom:12px}
+.toolbar input,.toolbar select{background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:7px 10px;font-size:.85rem}
+.toolbar input[type=text]{min-width:170px}
+.deck-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.deck-tabs button{border-radius:20px}
+.deck-tabs button.active{background:#3b82f6;border-color:#3b82f6}
+.filters{display:flex;flex-wrap:wrap;gap:8px;background:#1e293b;padding:10px;border-radius:12px;margin-bottom:12px;font-size:.82rem}
+.filters select{background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:5px 8px;max-width:150px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.card{position:relative;background:#1e293b;border-radius:10px;overflow:hidden;cursor:pointer;border:2px solid transparent;transition:.12s}
+.card:hover{transform:translateY(-3px);border-color:#3b82f6;z-index:2}
+.card img{width:100%;display:block;aspect-ratio:211/308;object-fit:cover;background:#0b1220}
+.card .cnt{position:absolute;top:4px;right:4px;background:#ef4444;color:#fff;border-radius:50%;min-width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;padding:0 5px}
+.card .nm{position:absolute;bottom:0;left:0;right:0;background:linear-gradient(transparent,#0b1220);color:#fff;font-size:.72rem;padding:10px 4px 3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nopic{display:flex;align-items:center;justify-content:center;height:100%;color:#64748b;font-size:.7rem;min-height:170px;text-align:center;padding:6px}
+.empty{color:#64748b;text-align:center;padding:50px;font-size:1rem;width:100%}
+.stats{color:#94a3b8;font-size:.8rem;margin-left:auto}
+.msg{font-size:.85rem;margin-top:6px;min-height:1.2rem}
+.msg.err{color:#f87171}.msg.ok{color:#4ade80}
+.detail{position:fixed;right:0;top:0;bottom:0;width:400px;max-width:90vw;background:#1e293b;border-left:2px solid #3b82f6;box-shadow:-8px 0 30px rgba(0,0,0,.5);transform:translateX(105%);transition:.2s;z-index:50;overflow-y:auto;padding:16px}
+.detail.open{transform:translateX(0)}
+.detail .close{float:right}
+.detail img{width:100%;border-radius:12px;margin:10px 0}
+.detail h2{margin:6px 0;font-size:1.25rem}
+.detail .meta{color:#94a3b8;font-size:.82rem;margin-bottom:10px;line-height:1.7}
+.detail .desc{background:#0f172a;border-radius:10px;padding:12px;white-space:pre-wrap;line-height:1.75;font-size:.9rem}
+.tag{display:inline-block;background:#334155;border-radius:12px;padding:2px 8px;margin:2px;font-size:.75rem}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:.2s;z-index:40}
+.overlay.open{opacity:1;pointer-events:auto}
+.hint{color:#64748b;font-size:.75rem}
+input[type=file]{display:none}
+.adv{opacity:.55;font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🃏 卡组查看器</h1>
+  <div class="sub">输入代号查看你的卡组 · 支持卡图、中文效果、筛选</div>
+
+  <div class="loginbar">
+    <input type="text" id="codeInput" placeholder="输入你的代号" autocomplete="off">
+    <button class="primary" id="loadBtn">查看卡组</button>
+    <span class="msg" id="loginMsg"></span>
+  </div>
+
+  <div class="toolbar">
+    <input type="text" id="search" placeholder="🔍 搜索卡名 / 卡号">
+    <button class="adv" onclick="document.getElementById('pkgInput').click()">📥 导入卡组包(.json)</button>
+    <input type="file" id="pkgInput" accept=".json">
+    <button class="adv" onclick="downloadPkg()">📦 导出卡组包(.json)</button>
+    <span class="stats" id="stats"></span>
+  </div>
+
+  <div class="deck-tabs" id="deckTabs"></div>
+
+  <div class="filters" id="filters">
+    <label>卡种 <select id="fKind"><option value="">全部</option></select></label>
+    <label>属性 <select id="fAttr"><option value="">全部</option></select></label>
+    <label>种族 <select id="fRace"><option value="">全部</option></select></label>
+    <label>类型 <select id="fType"><option value="">全部</option></select></label>
+    <label>等级 <select id="fLevel"><option value="">全部</option></select></label>
+    <label>字段 <select id="fSet"><option value="">全部</option></select></label>
+    <button onclick="resetFilters()">重置筛选</button>
+    <span class="hint" id="filterInfo"></span>
+  </div>
+
+  <div class="grid" id="grid"><div class="empty">👆 请输入代号查看卡组</div></div>
+</div>
+
+<div class="overlay" id="overlay" onclick="closeDetail()"></div>
+<div class="detail" id="detail">
+  <button class="close" onclick="closeDetail()">✕ 关闭</button>
+  <div id="detailBody"></div>
+</div>
+
+<script>
+let decks = [];
+let curDeck = 0, curZone = 'main';
+const $ = id => document.getElementById(id);
+const ZONES = {main:'主卡组', extra:'额外卡组', side:'副卡组'};
+function deck(){ return decks[curDeck]; }
+
+function loadByCode(){
+  const code = $('codeInput').value.trim();
+  const msg = $('loginMsg');
+  if(!code){ msg.className='msg err'; msg.textContent='请先输入代号'; return; }
+  if(!/^[A-Za-z0-9_-]+$/.test(code)){ msg.className='msg err'; msg.textContent='代号只能包含字母、数字、下划线、连字符'; return; }
+  msg.className='msg'; msg.textContent='加载中…';
+  fetch('data/' + encodeURIComponent(code) + '.json?t=' + Date.now())
+    .then(r => { if(!r.ok) throw new Error('not found'); return r.json(); })
+    .then(d => {
+      const list = Array.isArray(d) ? d : [d];
+      if(!list.length) throw new Error('empty');
+      decks = list; curDeck = 0; curZone = 'main';
+      msg.className='msg ok'; msg.textContent='已载入：' + (list[0].name||code);
+      renderAll();
+    })
+    .catch(() => {
+      decks = []; renderAll();
+      $('grid').innerHTML = '<div class="empty">未找到该代号的数据，请确认代号是否正确</div>';
+      msg.className='msg err'; msg.textContent='代号不存在或数据未更新';
+    });
+}
+$('loadBtn').addEventListener('click', loadByCode);
+$('codeInput').addEventListener('keydown', e=>{ if(e.key==='Enter') loadByCode(); });
+
+function renderTabs(){
+  const t = $('deckTabs'); t.innerHTML = '';
+  if(decks.length > 1){
+    decks.forEach((d,i)=>{
+      const b=document.createElement('button');
+      b.textContent = d.name || ('卡组'+(i+1));
+      b.className = i===curDeck?'active':'';
+      b.onclick=()=>{curDeck=i;curZone='main';renderAll();};
+      t.appendChild(b);
+    });
+  }
+  ['main','extra','side'].forEach(z=>{
+    const arr = deck()?.[z]||[];
+    const b=document.createElement('button');
+    b.textContent = ZONES[z]+' ('+arr.length+')';
+    b.className = curZone===z?'active':'';
+    b.onclick=()=>{curZone=z;renderGrid();renderTabs();};
+    t.appendChild(b);
+  });
+}
+function uniqueVals(field){
+  const s=new Set();
+  decks.forEach(d=>['main','extra','side'].forEach(z=>(d[z]||[]).forEach(c=>{
+    const v=c[field];
+    if(Array.isArray(v)) v.forEach(x=>x&&s.add(x));
+    else if(v||v===0) s.add(v);
+  })));
+  return [...s].sort((a,b)=>String(a).localeCompare(String(b),'zh'));
+}
+function fillFilters(){
+  const map=[['fKind','kind'],['fAttr','attr'],['fRace','race'],['fType','cardtype'],['fLevel','level'],['fSet','sets']];
+  map.forEach(([id,field])=>{
+    const sel=$(id), cur=sel.value;
+    sel.innerHTML='<option value="">全部</option>';
+    uniqueVals(field).forEach(v=>{
+      if(v===''||v==='?'||v==null||v===0) return;
+      const o=document.createElement('option'); o.value=v; o.textContent=v; sel.appendChild(o);
+    });
+    sel.value=cur;
+  });
+}
+function filtered(){
+  const d=deck(); if(!d) return [];
+  let arr=d[curZone]||[];
+  const q=$('search').value.trim().toLowerCase();
+  const fk=$('fKind').value,fa=$('fAttr').value,fr=$('fRace').value,ft=$('fType').value,fl=$('fLevel').value,fs=$('fSet').value;
+  return arr.filter(c=>{
+    if(q && !(c.name||'').toLowerCase().includes(q) && !String(c.id).includes(q)) return false;
+    if(fk && c.kind!==fk) return false;
+    if(fa && c.attr!==fa) return false;
+    if(fr && c.race!==fr) return false;
+    if(ft && c.cardtype!==ft) return false;
+    if(fl && String(c.level)!==fl) return false;
+    if(fs && !(c.sets||[]).includes(fs)) return false;
+    return true;
+  });
+}
+function renderGrid(){
+  const g=$('grid'); g.innerHTML='';
+  const arr=filtered();
+  $('filterInfo').textContent='显示 '+arr.length+' / '+((deck()?.[curZone]||[]).length)+' 张';
+  if(!arr.length){ g.innerHTML='<div class="empty">没有符合条件的卡片</div>'; return; }
+  const counts={}; arr.forEach(c=>counts[c.id]=(counts[c.id]||0)+1);
+  const seen={};
+  arr.forEach(c=>{
+    if(seen[c.id]) return; seen[c.id]=true;
+    const el=document.createElement('div'); el.className='card';
+    el.innerHTML=(c.img?`<img src="${c.img}" alt="${c.name}">`:`<div class="nopic">${c.name}<br>暂无卡图</div>`)
+      +(counts[c.id]>1?`<div class="cnt">×${counts[c.id]}</div>`:'')
+      +`<div class="nm">${c.name}</div>`;
+    el.onclick=()=>showDetail(c,counts[c.id]);
+    g.appendChild(el);
+  });
+}
+function showDetail(c,cnt){
+  const tags=[c.kind,c.cardtype,c.attr,c.race,c.level?('LV'+c.level):'',(c.atk!=='?'?('ATK '+c.atk):''),(c.def!=='?'?('DEF '+c.def):''),...(c.sets||[])].filter(Boolean).map(x=>`<span class="tag">${x}</span>`).join('');
+  $('detailBody').innerHTML=`<h2>${c.name}</h2>
+    <div class="meta">卡号 ${c.id}${cnt>1?' · 本卡组 '+cnt+' 张':''}<br>${tags}</div>
+    ${c.img?`<img src="${c.img}">`:''}
+    <div class="desc">${(c.desc||'').replace(/</g,'&lt;')}</div>`;
+  $('detail').classList.add('open'); $('overlay').classList.add('open');
+}
+function closeDetail(){ $('detail').classList.remove('open'); $('overlay').classList.remove('open'); }
+function resetFilters(){ ['fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).value=''); $('search').value=''; renderGrid(); }
+function renderAll(){ renderTabs(); fillFilters(); renderGrid();
+  $('stats').textContent = decks.length ? (decks.length+' 个卡组') : '未载入卡组'; }
+
+$('pkgInput').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=ev=>{ try{ const d=JSON.parse(ev.target.result);
+      const list=Array.isArray(d)?d:[d];
+      decks=decks.concat(list); curDeck=decks.length-list.length; curZone='main';
+      $('loginMsg').className='msg ok'; $('loginMsg').textContent='已导入 '+list.length+' 个卡组';
+      renderAll();
+    }catch(err){alert('文件格式错误：'+err.message);} };
+  r.readAsText(f); e.target.value='';
+});
+function downloadPkg(){
+  if(!decks.length){alert('没有卡组可导出');return;}
+  const blob=new Blob([JSON.stringify(decks)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='卡组包.json'; a.click(); URL.revokeObjectURL(a.href);
+}
+['search','fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).addEventListener('input',renderGrid));
+</script>
+</body>
+</html>

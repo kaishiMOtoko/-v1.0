@@ -75,21 +75,6 @@ button.tab.active{background:#3b82f6;border-color:#3b82f6;color:#fff}
 .detail .meta{color:#94a3b8;font-size:.82rem;margin-bottom:8px;line-height:1.7}
 .detail .desc{background:#0f172a;border-radius:10px;padding:12px;white-space:pre-wrap;line-height:1.75;font-size:.9rem;margin-top:8px}
 .tag{display:inline-block;background:#334155;border-radius:12px;padding:2px 8px;margin:2px;font-size:.75rem}
-/* 拟真卡面（详情内） */
-.cardface{position:relative;width:280px;max-width:100%;aspect-ratio:211/308;margin:10px auto 14px;border-radius:16px;overflow:hidden;background:linear-gradient(160deg,#d9b26a,#8c6230);border:4px solid #caa14e;box-shadow:0 6px 20px rgba(0,0,0,.6),inset 0 0 0 2px #5a3e12;display:flex;flex-direction:column;font-family:'Microsoft YaHei',sans-serif;color:#1a1206}
-.cardface.monster{background:linear-gradient(160deg,#d9a441,#a15b1c)}
-.cardface.spell{background:linear-gradient(160deg,#b08d3f,#6f9138)}
-.cardface.trap{background:linear-gradient(160deg,#a35a7a,#6b2f52)}
-.cf-head{margin:8px 10px 4px;padding:5px 8px;background:rgba(255,248,220,.9);border:2px solid #7a5718;border-radius:6px;font-weight:700;font-size:.86rem;display:flex;justify-content:space-between;align-items:center}
-.cf-attr{font-size:.8rem;padding:1px 7px;border-radius:10px;background:#1e293b;color:#fff}
-.cf-art{margin:0 10px;border:2px solid #7a5718;border-radius:4px;overflow:hidden;background:#000;aspect-ratio:1/1;flex-shrink:0}
-.cf-art img{width:100%;height:100%;object-fit:cover;display:block}
-.cf-type{margin:4px 10px 2px;font-size:.66rem;font-weight:700;color:#3b2708;padding:2px 6px;background:rgba(255,248,220,.75);border-radius:4px}
-.cf-stars{margin:0 10px 2px;font-size:.8rem;color:#3b2708;letter-spacing:1px}
-.cf-desc{margin:0 10px;flex:1;background:rgba(255,250,235,.93);border:2px solid #7a5718;border-radius:5px;padding:5px 7px;font-size:.6rem;line-height:1.5;white-space:pre-wrap;overflow:hidden;color:#1a1206}
-.cf-foot{margin:3px 10px 8px;display:flex;justify-content:flex-end;gap:12px;font-size:.78rem;font-weight:700;color:#3b2708}
-.cf-foot .atk{color:#2b6b2b}.cf-foot .df{color:#8a2b2b}
-.cf-code{position:absolute;bottom:2px;left:8px;font-size:.5rem;color:rgba(60,40,10,.7)}
 /* 卡组编辑：卡片下方 +1/-1 控制条 */
 .card-build{position:relative;background:#1e293b;border-radius:10px;overflow:hidden;border:2px solid transparent;transition:.12s;cursor:pointer}
 .card-build:hover{transform:translateY(-2px);border-color:#3b82f6;z-index:2}
@@ -742,24 +727,8 @@ function fillBuildFilters(){
 function resetBuildFilters(){['fKind2','fAttr2','fRace2','fSet2'].forEach(id=>$(id).value='');$('search2').value='';renderBuildGrid();}
 
 function showDetail(c,n,id){
-  const isMonster=c.k==='怪兽';
-  const cls=c.k==='魔法'?'spell':(c.k==='陷阱'?'trap':'monster');
-  const attrColor={'地':'#8a7a4a','水':'#2b6fa8','炎':'#c0392b','风':'#4a9e7a','光':'#d4c04a','暗':'#5b3b7a','神':'#c9a227'};
-  const attrHtml=c.a?`<span class="cf-attr" style="background:${attrColor[c.a]||'#334155'}">${c.a}</span>`:'';
-  const stars=(isMonster&&c.l>0)?('★'.repeat(Math.min(c.l,12))):'';
-  const typeLine=[c.k,c.t,c.r].filter(Boolean).join('／');
-  const art=c.p?`<img src="pics/${id}.jpg" alt="${c.n}">`:`<div class="nopic" style="min-height:100%">暂无卡图</div>`;
-  const face=`<div class="cardface ${cls}">
-    <div class="cf-head"><span>${c.n}</span>${attrHtml}</div>
-    <div class="cf-art">${art}</div>
-    ${isMonster?`<div class="cf-stars">${stars}</div>`:''}
-    <div class="cf-type">${c.s?`【${c.s}】 `:''}${typeLine}</div>
-    <div class="cf-desc">${(c.d||'').replace(/</g,'&lt;')}</div>
-    ${isMonster?`<div class="cf-foot"><span class="atk">ATK ${c.at}</span><span class="df">DEF ${c.df}</span></div>`:''}
-    <div class="cf-code">No. ${id}</div>
-  </div>`;
-  const tags=[c.k,c.t,c.a,c.r,c.l?('LV'+c.l):'',...(c.s?[c.s]:[])].filter(Boolean).map(x=>`<span class="tag">${x}</span>`).join('');
-  $('detailBody').innerHTML=`<h2>${c.n}</h2><div class="meta">卡号 ${id}${n>1?' · '+n+' 张':''}<br>${tags}</div>${face}<div class="hint">以上为模拟卡面（使用游戏内卡图插画绘制）</div>`;
+  const tags=[c.k,c.t,c.a,c.r,c.l?('LV'+c.l):'',(c.at!=='?'?('ATK '+c.at):''),(c.def!=='?'?('DEF '+c.def):''),c.s].filter(Boolean).map(x=>`<span class="tag">${x}</span>`).join('');
+  $('detailBody').innerHTML=`<h2>${c.n}</h2><div class="meta">卡号 ${id}${n>1?' · '+n+' 张':''}<br>${tags}</div>${c.p?`<img src="pics/${id}.jpg">`:''}<div class="desc">${(c.d||'').replace(/</g,'&lt;')}</div>`;
   $('detail').classList.add('open');$('overlay').classList.add('open');
 }
 function closeDetail(){$('detail').classList.remove('open');$('overlay').classList.remove('open');}

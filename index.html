@@ -106,6 +106,8 @@ button.tab.active{background:#3b82f6;border-color:#3b82f6;color:#fff}
 @media(max-width:820px){.export-row{grid-template-columns:1fr}}
 .export-box{background:#0f172a;border-radius:10px;padding:10px}
 .export-box textarea{min-height:76px;margin-top:6px;font-size:.76rem}
+.group-title{grid-column:1/-1;font-size:.98rem;font-weight:700;color:#93c5fd;border-bottom:1px solid #334155;padding:8px 0 5px;margin-top:8px}
+.group-title:first-child{margin-top:0}
 </style>
 </head>
 <body>
@@ -135,6 +137,7 @@ button.tab.active{background:#3b82f6;border-color:#3b82f6;color:#fff}
     <button id="modeIoBtn" class="mode-btn active" onclick="setMode('io')">📂 导入导出</button>
     <button id="modeLibBtn" class="mode-btn" onclick="setMode('lib')">📖 牌库查看</button>
     <button id="modeBuildBtn" class="mode-btn" onclick="setMode('build')">🛠️ 卡组编辑</button>
+    <button id="modeDrawBtn" class="mode-btn" onclick="setMode('draw')">🎴 卡包抽取</button>
   </div>
 
   <!-- 模块一：导入导出 -->
@@ -222,6 +225,37 @@ button.tab.active{background:#3b82f6;border-color:#3b82f6;color:#fff}
       <div class="hint" style="margin-top:8px">每张卡 −1 / +1 选卡 · 融合/同调/超量/连接自动进额外 · 主≤40、额外≤15、副≤15、单卡≤3 · 组好复制进游戏，不存档。</div>
     </div>
   </div>
+
+  <!-- 模块四：卡包抽取 -->
+  <div id="panelDraw" style="display:none">
+    <div class="panel">
+      <h2 class="panel-title">🎴 卡包抽取</h2>
+      <div class="row">
+        <input type="text" id="packInput" placeholder="粘贴卡组码 / YDK（自动识别）作为卡包" style="flex:1;min-width:240px">
+        <button class="primary" onclick="loadPack()">载入卡包</button>
+      </div>
+      <div class="msg" id="packMsg"></div>
+      <div class="section-sep"></div>
+      <h3 style="margin:0 0 8px;font-size:.95rem;color:#93c5fd">卡包内容 <span class="hint" id="packCount"></span></h3>
+      <div class="grid" id="packGrid"><div class="empty">先载入卡包</div></div>
+      <div class="section-sep"></div>
+      <div class="row">
+        <input type="text" id="drawCount" placeholder="抽选数量（如 5）" style="width:160px" value="5">
+        <button class="purple" onclick="drawCards()">🎲 抽取</button>
+        <button onclick="drawClear()">🧹 清空结果</button>
+        <span class="hint">可重复抽取，同一张可能抽到多次；序号范围 1~卡包总张数</span>
+      </div>
+      <div class="msg" id="drawMsg"></div>
+      <h3 style="margin:12px 0 8px;font-size:.95rem;color:#93c5fd">抽取结果 <span class="hint" id="drawResultInfo"></span></h3>
+      <div class="grid" id="drawGrid"><div class="empty">抽到的卡会显示在这里</div></div>
+      <div class="section-sep"></div>
+      <div class="row">
+        <button class="purple" onclick="drawGenerateJson()">📦 生成 json 文件</button>
+        <span class="hint">把抽到的卡作为一条新小库记录并入当前代号档案，下载后上传 data/ 覆盖</span>
+      </div>
+      <div class="msg" id="drawGenMsg"></div>
+    </div>
+  </div>
 </div>
 
 <div class="overlay" id="overlay" onclick="closeDetail()"></div>
@@ -238,6 +272,7 @@ let mode='io';
 let curView='master', curRecord=-1;
 let buildDeck={main:[],extra:[],side:[]};
 let buildPage=0, batchCache=[];
+let packIds=[], drawnIds=[];   // 卡包抽取：卡包卡号列表 / 抽到的卡号列表
 const BUILD_PAGE_SIZE=60;
 const LIMITS={main:40,extra:15,side:15};
 const ZONES={main:'主卡组',extra:'额外卡组',side:'副卡组'};
@@ -393,12 +428,13 @@ async function batchGenerate(){
 // ===== 模式切换 =====
 function setMode(m){
   mode=m;
-  ['io','lib','build'].forEach(x=>{
-    document.getElementById('mode'+({io:'Io',lib:'Lib',build:'Build'}[x])+'Btn').className='mode-btn'+(x===m?' active':'');
+  ['io','lib','build','draw'].forEach(x=>{
+    document.getElementById('mode'+({io:'Io',lib:'Lib',build:'Build',draw:'Draw'}[x])+'Btn').className='mode-btn'+(x===m?' active':'');
   });
   $('panelIo').style.display=m==='io'?'':'none';
   $('panelLib').style.display=m==='lib'?'':'none';
   $('panelBuild').style.display=m==='build'?'':'none';
+  $('panelDraw').style.display=m==='draw'?'':'none';
   window.scrollTo({top:0,behavior:'smooth'});
   renderAll();
 }
@@ -422,20 +458,50 @@ function viewFiltered(){
     return true;
   });
 }
+function cardGroup(c){
+  if(c.k==='魔法') return 1;
+  if(c.k==='陷阱') return 2;
+  if(c.t && /(融合|同调|超量|连接)/.test(c.t)) return 3; // 额外
+  if(c.k==='怪兽') return 0;
+  return 4;
+}
+function cardEl(id,c,n,onclick){
+  const el=document.createElement('div'); el.className='card';
+  const img=c.p?`<img loading="lazy" src="pics/${id}.jpg" alt="${c.n}">`:`<div class="nopic">${c.n}<br>暂无卡图</div>`;
+  el.innerHTML=img+(n>1?`<div class="cnt">×${n}</div>`:'')+`<div class="nm">${c.n}</div>`;
+  if(onclick) el.onclick=onclick;
+  return el;
+}
 function renderViewGrid(){
   const g=$('grid'); g.innerHTML='';
   const {counts}=currentCards(), arr=viewFiltered();
   if(!arr.length){ g.innerHTML='<div class="empty">'+(cardsLoaded?'没有符合条件的卡片':'卡池加载中…')+'</div>'; return; }
-  const seen=new Set();
-  arr.forEach(({id,c})=>{
-    if(seen.has(id))return; seen.add(id);
-    const n=counts[id]||1;
-    const el=document.createElement('div'); el.className='card';
-    const img=c.p?`<img loading="lazy" src="pics/${id}.jpg" alt="${c.n}">`:`<div class="nopic">${c.n}<br>暂无卡图</div>`;
-    el.innerHTML=img+(n>1?`<div class="cnt">×${n}</div>`:'')+`<div class="nm">${c.n}</div>`;
-    el.onclick=()=>showDetail(c,n,id);
-    g.appendChild(el);
-  });
+  const isMaster=curView==='master';
+  if(isMaster){
+    // 总库：按 怪兽→魔法→陷阱→额外 分组，组名按固定顺序显示
+    const GROUPS=[['怪兽',0],['魔法',1],['陷阱',2],['额外',3],['其他',4]];
+    const seen=new Set();
+    GROUPS.forEach(([label,gi])=>{
+      const items=arr.filter(x=>cardGroup(x.c)===gi && !seen.has(x.id));
+      if(!items.length) return;
+      const title=document.createElement('div'); title.className='group-title';
+      title.textContent=label+'（'+items.length+'）';
+      g.appendChild(title);
+      items.forEach(({id,c})=>{
+        seen.add(id);
+        const n=counts[id]||1;
+        g.appendChild(cardEl(id,c,n,()=>showDetail(c,n,id)));
+      });
+    });
+  }else{
+    // 历史存档：平铺，保持原顺序
+    const seen=new Set();
+    arr.forEach(({id,c})=>{
+      if(seen.has(id))return; seen.add(id);
+      const n=counts[id]||1;
+      g.appendChild(cardEl(id,c,n,()=>showDetail(c,n,id)));
+    });
+  }
 }
 function fillViewFilters(){
   const map=[['fKind','k'],['fAttr','a'],['fRace','r'],['fType','t'],['fLevel','l'],['fSet','s']];
@@ -472,6 +538,85 @@ function renderLabel(){
   $('viewLabel').textContent='['+codeName+'] '+s;
 }
 function resetFilters(){['fKind','fAttr','fRace','fType','fLevel','fSet'].forEach(id=>$(id).value='');$('search').value='';renderViewGrid();}
+
+// ===== 卡包抽取 =====
+function loadPack(){
+  const msg=$('packMsg');
+  try{
+    const parsed=autoParse($('packInput').value);
+    packIds=allIds(parsed);
+    if(!packIds.length) throw new Error('卡包里没有卡片');
+    drawnIds=[];
+    $('packCount').textContent='共 '+packIds.length+' 张（含重复，按原顺序）';
+    msg.className='msg ok'; msg.textContent='卡包已载入：'+packIds.length+' 张';
+    $('packInput').value='';
+    renderPackGrid();
+    $('drawGrid').innerHTML='<div class="empty">抽到的卡会显示在这里</div>';
+    $('drawResultInfo').textContent=''; $('drawGenMsg').textContent='';
+  }catch(e){
+    msg.className='msg err'; msg.textContent='载入失败：'+e.message;
+  }
+}
+function renderPackGrid(){
+  const g=$('packGrid'); g.innerHTML='';
+  packIds.forEach((id,i)=>{
+    const c=CARDS[id]; if(!c)return;
+    const el=cardEl(id,c,1,()=>showDetail(c,1,id));
+    const idx=document.createElement('div');
+    idx.style.cssText='position:absolute;top:3px;left:3px;background:#0b1220;color:#94a3b8;font-size:.62rem;padding:1px 4px;border-radius:4px;z-index:2';
+    idx.textContent='#'+(i+1);
+    el.appendChild(idx);
+    g.appendChild(el);
+  });
+}
+function drawCards(){
+  if(!packIds.length){ $('drawMsg').className='msg err'; $('drawMsg').textContent='请先载入卡包'; return; }
+  const n=parseInt($('drawCount').value,10);
+  if(!Number.isInteger(n)||n<1){ $('drawMsg').className='msg err'; $('drawMsg').textContent='请输入有效的抽选数量（正整数）'; return; }
+  if(n>100){ $('drawMsg').className='msg err'; $('drawMsg').textContent='一次最多抽 100 张'; return; }
+  drawnIds=[];
+  for(let i=0;i<n;i++){
+    const idx=Math.floor(Math.random()*packIds.length); // 可重复：独立随机
+    drawnIds.push(packIds[idx]);
+  }
+  $('drawMsg').className='msg ok';
+  $('drawMsg').textContent='抽取完成：'+n+' 张（序号范围 1~'+packIds.length+'，可重复）';
+  $('drawResultInfo').textContent='共 '+drawnIds.length+' 张';
+  renderDrawGrid();
+  $('drawGenMsg').textContent='';
+}
+function renderDrawGrid(){
+  const g=$('drawGrid'); g.innerHTML='';
+  if(!drawnIds.length){ g.innerHTML='<div class="empty">抽到的卡会显示在这里</div>'; return; }
+  drawnIds.forEach((id,i)=>{
+    const c=CARDS[id]; if(!c)return;
+    const el=cardEl(id,c,1,()=>showDetail(c,1,id));
+    const idx=document.createElement('div');
+    idx.style.cssText='position:absolute;top:3px;left:3px;background:#f59e0b;color:#0b1220;font-size:.62rem;font-weight:700;padding:1px 4px;border-radius:4px;z-index:2';
+    idx.textContent='#'+(i+1);
+    el.appendChild(idx);
+    g.appendChild(el);
+  });
+}
+function drawClear(){
+  drawnIds=[]; renderDrawGrid();
+  $('drawResultInfo').textContent=''; $('drawMsg').textContent=''; $('drawGenMsg').textContent='';
+}
+async function drawGenerateJson(){
+  const msg=$('drawGenMsg');
+  if(!drawnIds.length){ msg.className='msg err'; msg.textContent='请先抽取'; return; }
+  const name=prompt('给这次抽取存档起个名字：',formatNow()); if(!name) return;
+  try{
+    const existing=await fetchCurrent(codeName);
+    existing.records.push({name:name,cards:drawnIds.slice()});
+    const set=new Set(existing.master); drawnIds.forEach(id=>set.add(id)); existing.master=[...set];
+    const blob=new Blob([JSON.stringify(existing)],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download=codeName+'.json'; a.click(); URL.revokeObjectURL(a.href);
+    msg.className='msg ok';
+    msg.textContent='已生成 '+codeName+'.json：抽到的 '+drawnIds.length+' 张作为新小库记录「'+name+'」并入，请上传 data/ 覆盖。';
+  }catch(e){ msg.className='msg err'; msg.textContent='生成失败：'+e.message; }
+}
 
 // ===== 卡组编辑 =====
 function zoneOfCard(c){ return (c.t&&/(融合|同调|超量|连接)/.test(c.t))?'extra':'main'; }
